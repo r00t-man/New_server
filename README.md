@@ -37,6 +37,24 @@
 Главные разделы ниже можно сворачивать и раскрывать. Ссылки оглавления ведут к заголовкам
 внутри соответствующего блока.
 
+```mermaid
+flowchart LR
+    A[Новый VPS] --> B[Обновления и базовые пакеты]
+    B --> C[SSH: ключи и новый порт]
+    C --> D[Firewall: реальные слушающие порты]
+    D --> E{Механизм защиты}
+    E --> F[Fail2ban: локально]
+    E --> G[CrowdSec: engine + bouncer]
+    F --> H[Финальная проверка]
+    G --> H
+    H --> I{VPN-нода?}
+    I -->|да| J[Docker / Remnawave / Xray]
+    I -->|нет| K[Готово]
+```
+
+Схема показывает порядок зависимостей: сначала сохраняем доступ по SSH, затем firewall и защиту,
+и только после этого подключаем VPN-стек.
+
 > [!IMPORTANT]
 > Целевая ОС — **Ubuntu 24.04 LTS**. Это важно: в 24.04 OpenSSH перешёл на **socket-activation**
 > (`ssh.socket`), и старые инструкции по смене SSH-порта из интернета на ней **приводят к потере
@@ -585,6 +603,20 @@ systemctl restart crowdsec
 192.168.1.101 — агент ноды
 192.168.1.102 — агент ноды
 192.168.1.103 — агент ноды
+
+```mermaid
+flowchart TB
+    LAPI[Центральный CrowdSec LAPI\n192.168.1.2]
+    N1[Нода 101\nengine + firewall bouncer]
+    N2[Нода 102\nengine + firewall bouncer]
+    N3[Нода 103\nengine + firewall bouncer]
+    N1 -->|TLS / решения| LAPI
+    N2 -->|TLS / решения| LAPI
+    N3 -->|TLS / решения| LAPI
+    LAPI --> W[Whitelist и decisions]
+```
+
+В локальном режиме каждая нода оставляет LAPI на localhost и не требует центрального узла.
 ```
 
 Центральный сервер не обязан быть VPN-нодой. На нём установите CrowdSec и firewall bouncer,
@@ -656,6 +688,17 @@ journalctl -u crowdsec-firewall-bouncer -n 50 --no-pager
 ```text
 клиент → 443/TLS → NGINX или Caddy → локальный Xray/remnanode → 127.0.0.1:8443
                                       (XHTTP path)
+
+```mermaid
+flowchart LR
+    C[Клиент] -->|TLS :443| F{Один frontend}
+    F -->|NGINX| X[Xray / remnanode]
+    F -->|Caddy| X
+    X -->|локальный XHTTP| I[Inbound :8443]
+    F --> D[Обычная HTTPS-заглушка]
+```
+
+Один адрес и порт обслуживает только один frontend; выбор NGINX или Caddy зависит от роли ноды.
 ```
 
 Практические варианты:
@@ -1188,6 +1231,19 @@ services:
 cd /opt/remnanode && docker compose up -d
 docker logs --tail=100 remnanode
 ```
+
+Связь объектов в панели лучше проверять как цепочку, а не только по наличию host:
+
+```mermaid
+flowchart LR
+    H[Host / нода] --> P[Config profile]
+    P --> I[Inbound UUID]
+    I --> S[Squad]
+    S --> U[Подписка пользователя]
+    U --> C[Клиент: плитка и handshake]
+```
+
+Если разорвана любая связь, сервер может быть online в панели, но плитка не появится у пользователя.
 
 3. В панели Remna добавить ноду (IP, порт `NODE_PORT`, секрет). Инбаунды (VLESS/REALITY/XHTTP/
    Hysteria2) создавать в панели; **каждый новый порт инбаунда — в allow-list firewall шага 6**.
