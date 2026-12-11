@@ -488,8 +488,10 @@ CrowdSec состоит из двух частей:
 apt-cache search crowdsec-firewall-bouncer
 ```
 
-В примере ниже используется вариант для iptables-nft. Для чистого nftables замените его на
-пакет `crowdsec-firewall-bouncer-nftables`, если именно такое имя есть в подключённом репозитории.
+> [!IMPORTANT]
+> В примере ниже используется вариант для **iptables-nft**. Для чистого **nftables** замените его
+> на пакет `crowdsec-firewall-bouncer-nftables`, если именно такое имя есть в подключённом
+> репозитории.
 
 ```bash
 apt update
