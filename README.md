@@ -678,6 +678,7 @@ journalctl -u crowdsec-firewall-bouncer -n 50 --no-pager
 ```text
 клиент → 443/TLS → NGINX или Caddy → локальный Xray/remnanode → 127.0.0.1:8443
                                       (XHTTP path)
+```
 
 ```mermaid
 flowchart LR
@@ -689,8 +690,6 @@ flowchart LR
 ```
 
 Один адрес и порт обслуживает только один frontend; выбор NGINX или Caddy зависит от роли ноды.
-```
-
 Практические варианты:
 
 - **NGINX frontend** — внешний TLS, decoy-сайт и отдельный `location` для XHTTP; подходит для
