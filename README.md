@@ -74,9 +74,6 @@ USERNAME="admin"        # ваш sudo-пользователь
 
 ---
 
-<details open>
-<summary><strong>Шаг 0 — Первое подключение и разведка</strong></summary>
-
 ## 0. Первое подключение и разведка
 
 Зашли как root (пароль дал хостер) — сразу смотрим, что за машина:
@@ -102,10 +99,6 @@ systemctl list-units --failed
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 1 — Обновление системы и автообновления безопасности</strong></summary>
 
 ## 1. Обновление системы + автообновления безопасности
 
@@ -143,10 +136,6 @@ unattended-upgrade --dry-run --debug 2>&1 | tail   # подробный разб
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 2 — Пакеты для администрирования и диагностики</strong></summary>
 
 ## 2. Пакеты: администрирование и диагностика
 
@@ -186,10 +175,6 @@ apt install -y \
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 3 — Отдельный sudo-пользователь</strong></summary>
 
 ## 3. Отдельный sudo-пользователь
 
@@ -212,10 +197,6 @@ sudo -v
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 4 — SSH, ключи и смена порта</strong></summary>
 
 ## 4. SSH — ключи, отказ от пароля, смена порта
 
@@ -336,9 +317,7 @@ sshd -t && systemctl restart ssh.service      # вариант A
 
 ---
 
-</details>
 
-<details open>
 <summary><strong>Шаг 5 — Защита: Fail2ban или CrowdSec</strong></summary>
 
 ## 5. Защита сервера: Fail2ban **или** CrowdSec
@@ -783,10 +762,6 @@ ss -lntp | grep -E ':8080|:18080|:6060'
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 6 — Firewall и allow-list портов</strong></summary>
 
 ## 6. Firewall (nftables)
 
@@ -868,10 +843,6 @@ nft list tables
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 7 — Проверка sudo и CVE</strong></summary>
 
 ## 7. sudo — проверить CVE-2025-32463
 
@@ -890,10 +861,6 @@ apt** (полный разбор — MZT, раздел «sudo — CVE-2025-32463
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 8 — sysctl, BBR и сетевой профиль</strong></summary>
 
 ## 8. sysctl: базовая гигиена + BBR
 
@@ -999,10 +966,6 @@ sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 9 — Время и DNS</strong></summary>
 
 ## 9. Время и DNS
 
@@ -1038,10 +1001,6 @@ resolvectl status    # "encrypted transport: yes"
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 10 — Swap для малой RAM</strong></summary>
 
 ## 10. Swap (если RAM ≤ 2 ГБ и свопа нет)
 
@@ -1067,10 +1026,6 @@ swapon --show
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 11 — Лимиты файловых дескрипторов</strong></summary>
 
 ## 11. Лимиты файловых дескрипторов (под VPN/Docker-нагрузку)
 
@@ -1098,9 +1053,7 @@ systemctl daemon-reload
 
 ---
 
-</details>
 
-<details open>
 <summary><strong>Шаг 12 — Docker Engine</strong></summary>
 
 ## 12. Docker Engine (опционально, но рекомендуется)
@@ -1159,10 +1112,6 @@ systemctl restart docker
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 13 — Полезные скрипты</strong></summary>
 
 ## 13. Полезные скрипты из MZT (по желанию)
 
@@ -1180,10 +1129,6 @@ Ultra Clean — держать в памяти как средство «раз�
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 14 — Мониторинг</strong></summary>
 
 ## 14. Мониторинг (по желанию)
 
@@ -1204,9 +1149,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/r00t-man/MZT/main/files/instal
 
 ---
 
-</details>
 
-<details open>
 <summary><strong>Шаг 15 — Remnawave-нода и VPN-инбаунды</strong></summary>
 
 ## 15. Remnawave-нода (если этот сервер — VPN-нода)
@@ -1330,10 +1273,6 @@ logrotate -d /etc/logrotate.d/remnanode
 
 ---
 
-</details>
-
-<details open>
-<summary><strong>Шаг 16 — Финальная проверка</strong></summary>
 
 ## 16. Финальная проверка
 
@@ -1387,4 +1326,3 @@ swapon --show
 Docker-логов, `needrestart`, явная привязка порядка «SSH-порт → firewall → выбранный механизм
 защиты → мониторинг».*
 
-</details>
