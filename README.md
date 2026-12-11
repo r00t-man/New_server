@@ -1,8 +1,11 @@
 # 🖥️ New server — пошаговая настройка чистого сервера (Ubuntu 24.04 LTS)
 
-[![OS Linux](https://img.shields.io/badge/OS-Linux-blue?logo=linux&logoColor=white)](https://www.linux.org/)
-[![Tested on](https://img.shields.io/badge/tested%20on-Ubuntu%2024.04-orange?style=flat-square)]()
-[![Docker](https://img.shields.io/badge/Docker-optional-blue?logo=docker)](https://www.docker.com/)
+[![OS](https://img.shields.io/badge/OS-Ubuntu%2024.04%20LTS-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com/)
+[![Docker](https://img.shields.io/badge/Docker-optional-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
+[![CrowdSec](https://img.shields.io/badge/CrowdSec-supported-5B2C83?logo=linux&logoColor=white)](https://www.crowdsec.net/)
+[![Fail2ban](https://img.shields.io/badge/Fail2ban-supported-333333?logo=linux&logoColor=white)](https://www.fail2ban.org/)
+[![NGINX%20%2F%20Caddy](https://img.shields.io/badge/NGINX%20%2F%20Caddy-VPN%20frontend-009639?logo=nginx&logoColor=white)](https://nginx.org/)
+[![Remnawave%20%2F%20Xray](https://img.shields.io/badge/Remnawave%20%2F%20Xray-VPN%20node-2EA44F?logo=linux&logoColor=white)](https://github.com/remnawave)
 
 Копипаст-гайд: **что делать на только что купленном VPS**, по порядку, команда за командой.
 Собрано из опыта реального парка VPN-нод (основной источник — раздел `Server_Security` и `wiki`
