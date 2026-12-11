@@ -13,6 +13,30 @@
 не всегда: поэтому Docker выделен в отдельный факультативный шаг, который «помешает редко, а
 пригодится часто». Всё остальное — базовая безопасность — обязательно на **любом** сервере.
 
+## Содержание
+
+- [Карта шагов](#-карта-шагов)
+- [0. Разведка](#0-первое-подключение-и-разведка)
+- [1. Обновления](#1-обновление-системы--автообновления-безопасности)
+- [2. Пакеты](#2-пакеты-администрирование-и-диагностика)
+- [3. Отдельный sudo-пользователь](#3-отдельный-sudo-пользователь)
+- [4. SSH](#4-ssh--ключи-отказ-от-пароля-смена-порта)
+- [5. Fail2ban или CrowdSec](#5-защита-сервера-fail2ban-или-crowdsec)
+- [6. Firewall](#6-firewall-nftables)
+- [7. sudo/CVE](#7-sudo--проверить-cve-2025-32463)
+- [8. sysctl и BBR](#8-sysctl-базовая-гигиена--bbr)
+- [9. Время и DNS](#9-время-и-dns)
+- [10. Swap](#10-swap-если-ram--2-гб-и-свопа-нет)
+- [11. Лимиты файлов](#11-лимиты-файловых-дескрипторов-под-vpndockerнагрузку)
+- [12. Docker](#12-docker-engine-опционально-но-рекомендуется)
+- [13. Скрипты](#13-полезные-скрипты-из-mzt-по-желанию)
+- [14. Мониторинг](#14-мониторинг-по-желанию)
+- [15. Remnawave-нода](#15-remnawave-нода-если-этот-сервер--vpn-нода)
+- [16. Финальная проверка](#16-финальная-проверка)
+
+Главные разделы ниже можно сворачивать и раскрывать. Ссылки оглавления ведут к заголовкам
+внутри соответствующего блока.
+
 > [!IMPORTANT]
 > Целевая ОС — **Ubuntu 24.04 LTS**. Это важно: в 24.04 OpenSSH перешёл на **socket-activation**
 > (`ssh.socket`), и старые инструкции по смене SSH-порта из интернета на ней **приводят к потере
@@ -27,7 +51,7 @@
 | 2 | Пакеты для администрирования и диагностики | ✅ |
 | 3 | Отдельный sudo-пользователь | ✅ |
 | 4 | SSH: ключи, отключение пароля, смена порта (грабли 24.04!) | ✅ |
-| 5 | Fail2ban (sshd + recidive + portscan) | ✅ |
+| 5 | Защита: **Fail2ban или CrowdSec** | ✅ выбрать один основной вариант |
 | 6 | Firewall nftables + open-list портов | ✅ |
 | 7 | sudo — проверка CVE-2025-32463 | ✅ |
 | 8 | sysctl: базовая гигиена + BBR/fq | ✅ |
@@ -49,6 +73,9 @@ USERNAME="admin"        # ваш sudo-пользователь
 ```
 
 ---
+
+<details>
+<summary><strong>Шаг 0 — Первое подключение и разведка</strong></summary>
 
 ## 0. Первое подключение и разведка
 
@@ -74,6 +101,11 @@ systemctl list-units --failed
 > ```
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 1 — Обновление системы и автообновления безопасности</strong></summary>
 
 ## 1. Обновление системы + автообновления безопасности
 
@@ -111,6 +143,11 @@ unattended-upgrade --dry-run --debug 2>&1 | tail   # подробный разб
 
 ---
 
+</details>
+
+<details>
+<summary><strong>Шаг 2 — Пакеты для администрирования и диагностики</strong></summary>
+
 ## 2. Пакеты: администрирование и диагностика
 
 ```bash
@@ -121,7 +158,7 @@ apt install -y \
   openssl rsync socat \
   dnsutils mtr-tiny ncdu whois \
   logrotate cron \
-  fail2ban nftables
+  nftables
 ```
 
 | Пакет | Зачем |
@@ -141,12 +178,18 @@ apt install -y \
 | `dnsutils`/`mtr-tiny`/`whois` | диагностика DNS и сети |
 | `ncdu` | «кто съел диск» |
 | `logrotate` | ротация логов (в т.ч. будущих логов remnanode — см. шаг 15) |
-| `fail2ban`/`nftables` | защита от брутфорса и фильтрация — шаги 5–6 |
+| `fail2ban` | установить только если выбран Fail2ban; при выборе CrowdSec не обязателен |
+| `nftables` | firewall и базовая диагностика сетевых правил — шаг 6 |
 
 Опционально, если планируете тестировать канал до загрузки трафиком (каскадный VPN между двумя
 серверами): `iperf3`.
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 3 — Отдельный sudo-пользователь</strong></summary>
 
 ## 3. Отдельный sudo-пользователь
 
@@ -168,6 +211,11 @@ sudo -v
 Дальше все действия — от этого пользователя (или осознанно от root, если так привычнее для нод).
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 4 — SSH, ключи и смена порта</strong></summary>
 
 ## 4. SSH — ключи, отказ от пароля, смена порта
 
@@ -288,9 +336,41 @@ sshd -t && systemctl restart ssh.service      # вариант A
 
 ---
 
-## 5. Fail2ban
+</details>
 
-### 5.1 Базовый jail `sshd` (+ `recidive`)
+<details>
+<summary><strong>Шаг 5 — Защита: Fail2ban или CrowdSec</strong></summary>
+
+## 5. Защита сервера: Fail2ban **или** CrowdSec
+
+Выберите **один основной механизм блокировки**. Не включайте одновременно полноценные правила
+Fail2ban и CrowdSec firewall bouncer без необходимости: оба могут создавать независимые блокировки,
+усложнять диагностику и случайно заблокировать панель, jump-хост или соседние ноды.
+
+| Вариант | Как работает | Плюсы | Минусы |
+|---|---|---|---|
+| **Fail2ban** | Локально читает логи и запускает jail/action для конкретных сервисов | Простая модель, минимум компонентов, отлично подходит для SSH на одной ноде | Нет общего decision-пула между серверами, правила и whitelist надо поддерживать вручную, HTTP-защита требует самостоятельных фильтров |
+| **CrowdSec** | Security Engine анализирует логи, а bouncer применяет решения на firewall или веб-слое | Единый LAPI для нескольких нод, готовые коллекции сценариев, обмен решениями, отдельные firewall и NGINX/WAF bouncer | Сложнее в эксплуатации, нужен контроль регистрации машин и LAPI-доступа, ошибочный ban/whitelist затрагивает больше серверов |
+
+### Как выбрать
+
+- Один небольшой сервер только с SSH — обычно достаточно Fail2ban.
+- Парк VPN-нод, CDN, NGINX и общий список доверенных адресов — выбирайте CrowdSec.
+- Веб-сайт с NGINX: firewall bouncer защищает IP-уровень, но не заменяет HTTP/WAF bouncer.
+- Remnawave/Xray без публичного веб-приложения: firewall bouncer обычно достаточен; не ставьте
+  NGINX bouncer в XHTTP location без проверки конфигурации.
+- Telegram/MTProxy или специальный relay: не применяйте агрессивные HTTP-правила и rate-limit к
+  VPN-портам; защищайте SSH и административные интерфейсы отдельно.
+
+### 5.1 Fail2ban: локальная защита одной ноды
+
+Если выбран Fail2ban, установите его отдельно (в базовый набор выше он намеренно не включён):
+
+```bash
+apt update && apt install -y fail2ban
+```
+
+### 5.1.1 Базовый jail `sshd` (+ `recidive`)
 
 ```bash
 cat > /etc/fail2ban/jail.local <<EOF
@@ -336,7 +416,7 @@ nft list ruleset | grep -A3 'set addr-set-sshd'   # должен быть ВАШ
 fail2ban-client set sshd unbanip 203.0.113.1
 ```
 
-### 5.2 Ловушка `portscan` — бан сканеров редких портов
+### 5.1.2 Ловушка `portscan` — бан сканеров редких портов
 
 Кто постучался в FTP/RDP/СУБД — на VPN-сервере таких портов нет в принципе → бан по всем портам
 на сутки. Три файла:
@@ -415,7 +495,298 @@ fail2ban-client status          # sshd, recidive, portscan
 > `banaction = %(banaction_allports)s` — именно banaction (шаблона `action_allports` нет, fail2ban упадёт).
 > `backend = systemd` обязателен: минимальные образы Ubuntu идут без rsyslog, journald-лог ядра — единственный источник.
 
+### 5.2 CrowdSec: локальный режим без центральной панели
+
+CrowdSec состоит из двух частей:
+
+1. **Security Engine** читает логи, запускает парсеры/сценарии и создаёт решения.
+2. **Remediation component (bouncer)** применяет решения. Сам движок без bouncer IP не блокирует.
+
+Для одной ноды с локальным LAPI:
+
+Название firewall-bouncer зависит от репозитория и типа firewall. Перед установкой проверьте
+доступные варианты и выберите **один**:
+
+```bash
+apt-cache search crowdsec-firewall-bouncer
+```
+
+В примере ниже используется вариант для iptables-nft. Для чистого nftables замените его на
+пакет `crowdsec-firewall-bouncer-nftables`, если именно такое имя есть в подключённом репозитории.
+
+```bash
+apt update
+apt install -y crowdsec crowdsec-firewall-bouncer-iptables
+
+# Базовые коллекции; добавляйте nginx только если NGINX реально пишет access/error logs.
+cscli hub update
+cscli collections install crowdsecurity/linux crowdsecurity/sshd
+cscli collections install crowdsecurity/nginx
+
+# Для iptables-nft используйте iptables-bouncer; для чистого nftables выберите
+# пакет crowdsec-firewall-bouncer-nftables вместо -iptables.
+systemctl enable --now crowdsec crowdsec-firewall-bouncer
+cscli lapi status
+cscli bouncers list
+cscli metrics
+```
+
+Обычно локальный LAPI слушает только `127.0.0.1:8080`. Если этот порт занят Xray, панелью или
+другим сервисом, выберите свободный localhost-порт, например `127.0.0.1:18080`, и синхронно
+обновите:
+
+- `listen_uri` в `/etc/crowdsec/config.yaml`;
+- `url` в `/etc/crowdsec/local_api_credentials.yaml`;
+- `api_url` в `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml`.
+
+После изменения:
+
+```bash
+crowdsec -c /etc/crowdsec/config.yaml -t -error
+systemctl restart crowdsec crowdsec-firewall-bouncer
+curl -fsS http://127.0.0.1:18080/health || curl -fsS http://127.0.0.1:8080/health
+```
+
+Не открывайте LAPI наружу без TLS и ограничения источников. Публичный порт CrowdSec должен быть
+закрыт firewall; публичными остаются только реальные VPN/web-порты.
+
+#### Логи и acquisition
+
+Для SSH используется journald или `/var/log/auth.log`; для NGINX укажите только существующие логи:
+
+```yaml
+# /etc/crowdsec/acquis.d/nginx.yaml
+filenames:
+  - /var/log/nginx/*.log
+labels:
+  type: nginx
+source: file
+```
+
+Проверка источников:
+
+```bash
+cscli explain --log "$(tail -n 1 /var/log/auth.log)" -f- 2>/dev/null || true
+cscli metrics
+journalctl -u crowdsec -n 50 --no-pager
+```
+
+#### Whitelist администраторов
+
+Добавляйте только подтверждённые адреса панели, jump-хостов и серверов. В публичной документации
+используйте примеры, например `192.168.1.2/32` для панели и `192.168.1.101/32`,
+`192.168.1.102/32` для нод. Не добавляйте широкие сети «на всякий случай».
+
+```yaml
+# /etc/crowdsec/parsers/s02-enrich/honest-whitelist.yaml
+name: local/honest-whitelist
+description: Trusted administration and fleet addresses
+whitelist:
+  reason: trusted fleet
+  ip:
+    - 192.168.1.2
+    - 192.168.1.101
+    - 192.168.1.102
+```
+
+После изменения парсеров:
+
+```bash
+crowdsec -c /etc/crowdsec/config.yaml -t -error
+systemctl restart crowdsec
+```
+
+### 5.2.1 CrowdSec с центральным LAPI
+
+Схема для небольшого парка:
+
+```text
+192.168.1.2  — центральный CrowdSec LAPI + решения + bouncer панели
+      ↑ TLS/allow-list, только management-сеть
+192.168.1.101 — агент ноды
+192.168.1.102 — агент ноды
+192.168.1.103 — агент ноды
+```
+
+Центральный сервер не обязан быть VPN-нодой. На нём установите CrowdSec и firewall bouncer,
+создайте доверенную сеть/allow-list и включите LAPI на адресе, доступном только нодам. Для
+публичной или межпровайдерской сети используйте TLS; не передавайте LAPI по открытому HTTP.
+
+На центральном LAPI:
+
+```bash
+apt install -y crowdsec crowdsec-firewall-bouncer-iptables
+systemctl enable --now crowdsec
+cscli bouncers add panel-firewall-bouncer
+cscli machines list
+```
+
+На каждой ноде зарегистрируйте отдельную машину. Имена должны быть уникальными:
+
+```bash
+# Выполняется на 192.168.1.101; URL — пример центрального LAPI.
+cscli lapi register --url https://192.168.1.2:8080 --machine node-101
+```
+
+Команда выдаст credentials-файл или данные для `/etc/crowdsec/local_api_credentials.yaml`.
+На центральном сервере подтвердите новую машину:
+
+```bash
+cscli machines list
+cscli machines validate node-101
+```
+
+Повторите для `node-102`, `node-103` и каждой следующей ноды. Затем на агенте:
+
+```bash
+systemctl enable --now crowdsec
+cscli lapi status
+```
+
+На каждом firewall-бouncer создайте **отдельный** API key на центральном LAPI:
+
+```bash
+# На LAPI-сервере
+cscli bouncers add node-101-firewall
+```
+
+Скопируйте ключ только в конфигурацию соответствующей ноды и проверьте:
+
+```bash
+systemctl enable --now crowdsec-firewall-bouncer
+cscli bouncers list
+journalctl -u crowdsec-firewall-bouncer -n 50 --no-pager
+```
+
+Правила сетевого доступа для центрального режима:
+
+- LAPI-порт разрешён только с IP нод `192.168.1.101/32`, `192.168.1.102/32`, `192.168.1.103/32`;
+- SSH-порт панели разрешён только с админских адресов;
+- node_exporter `9100` разрешён только с Prometheus;
+- клиентские VPN-порты не должны использоваться для LAPI;
+- API keys, machine credentials и TLS private keys не публикуются и не коммитятся.
+
+Автоматическая регистрация допустима только при строгом `allowed_ranges` и длинном токене. Для
+небольшого постоянного парка безопаснее ручная регистрация и ручная валидация каждой машины.
+
+### 5.2.2 NGINX и Caddy на VPN-ноде: внешний frontend отдельно от Xray
+
+Для XHTTP/VLESS не ставьте NGINX и Caddy «вслепую» поверх уже работающего сервиса. На одном
+адресе и порту должен быть один владелец сокета:
+
+```text
+клиент → 443/TLS → NGINX или Caddy → локальный Xray/remnanode → 127.0.0.1:8443
+                                      (XHTTP path)
+```
+
+Практические варианты:
+
+- **NGINX frontend** — внешний TLS, decoy-сайт и отдельный `location` для XHTTP; подходит для
+  CDN/origin, split-маршрутизации и точного контроля buffering/timeouts.
+- **Caddy frontend** — удобный decoy/TLS для прямой ноды, если именно он уже владеет 80/443.
+- **Прямой Xray/Reality** — NGINX может вообще не использоваться; не считайте inactive NGINX
+  ошибкой, если host-профиль работает через `rw-core` или Caddy.
+
+Пример безопасной NGINX-схемы для условных `vpn.example.test` и локального inbound `8443`.
+Это фрагмент полного `/etc/nginx/nginx.conf`: если конфигурация подключается через
+`sites-enabled`, переносите только `http`-содержимое и `server`, а блок `events` не дублируйте.
+
+```nginx
+events { worker_connections 8192; }
+
+http {
+    limit_req_zone  $binary_remote_addr zone=decoy_req:10m rate=10r/s;
+    limit_conn_zone $binary_remote_addr zone=decoy_conn:10m;
+
+    server {
+        listen 443 ssl;
+        server_name vpn.example.test;
+        ssl_certificate     /etc/letsencrypt/live/vpn.example.test/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/vpn.example.test/privkey.pem;
+
+        # Ограничения только для обычной заглушки.
+        location / {
+            limit_req zone=decoy_req burst=30 nodelay;
+            limit_conn decoy_conn 20;
+            root /var/www/vpn.example.test;
+        }
+
+        # XHTTP: без rate-limit, buffering и cache.
+        location ^~ /api/v1/sync/ {
+            proxy_pass http://127.0.0.1:8443;
+            proxy_http_version 1.1;
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_cache off;
+            client_max_body_size 0;
+            proxy_read_timeout 3600s;
+            proxy_send_timeout 3600s;
+        }
+    }
+}
+```
+
+Критические ограничения:
+
+- `limit_req`/`limit_conn` нельзя добавлять в XHTTP location, CDN path, cascade path или общий
+  SNI/stream relay: долгие соединения начнут получать 503, EOF и ошибки TLS.
+- Не публикуйте локальный inbound `8443`, CrowdSec LAPI и control port remnanode; наружу нужен
+  только реально используемый frontend и нужный VPN-порт.
+- `worker_connections 8192` без systemd `LimitNOFILE` недостаточен. Для NGINX задайте soft/hard
+  nofile не ниже `200000` и проверьте `systemctl show nginx -p LimitNOFILE -p LimitNOFILESoft`.
+- После любого изменения: `nginx -t`, reload/restart, HTTPS-заглушка, TLS handshake и отдельный
+  XHTTP-тест. Не ограничивайтесь проверкой только `curl /`.
+
+Если NGINX должен заменить Caddy, сначала зафиксируйте Caddy-конфигурацию и освободите 80/443;
+если Caddy остаётся frontend, не запускайте NGINX на тех же портах. Для CDN проверяйте также
+внешний DNS/SNI и origin-маршрут, а не только локальный `nginx -t`.
+
+### 5.2.3 CrowdSec для NGINX: firewall bouncer и WAF — разные уровни
+
+Firewall bouncer блокирует IP на сетевом уровне и подходит для SSH, Xray-портов и других
+инфраструктурных сервисов. Он не анализирует HTTP так глубоко, как WAF.
+
+Для отдельного публичного веб-приложения на NGINX можно добавить `crowdsec-nginx-bouncer` и
+AppSec/WAF. Это не нужно автоматически устанавливать на XHTTP location VPN-ноды: сначала отделите
+decoy/web location от VPN-проксирования, проверьте buffering/timeouts и только потом применяйте
+WAF к веб-части.
+
+```bash
+# Только для NGINX, который действительно обслуживает веб-приложение.
+apt install -y crowdsec-nginx-bouncer
+systemctl restart nginx
+nginx -t
+```
+
+Проверка должна включать `nginx -t`, HTTP-заглушку, VPN/XHTTP handshake и логи обоих bouncer’ов.
+
+### 5.2.4 Проверка и аварийный откат CrowdSec
+
+```bash
+systemctl is-active crowdsec crowdsec-firewall-bouncer
+cscli lapi status
+cscli metrics
+cscli decisions list
+iptables -S CROWDSEC_CHAIN 2>/dev/null || nft list ruleset | grep -i crowdsec
+ss -lntp | grep -E ':8080|:18080|:6060'
+```
+
+Если после изменения LAPI или whitelist агент уходит в restart-loop, сначала проверьте URL в
+трёх файлах, machine credentials и доступность порта с ноды. Для аварийного возврата восстановите
+сохранённые конфиги, проверьте `crowdsec -t -error` и перезапустите сервисы. Не удаляйте firewall
+таблицы вручную во время работающего bouncer: это может оставить stale-правила или нарушить Docker.
+
+> [!WARNING]
+> В центральной схеме ошибка whitelist или ложный decision распространяется на большее число
+> серверов. Перед включением новых сценариев оставьте доступ панели/jump-хостов в резервном окне и
+> протестируйте восстановление через VNC/консоль провайдера.
+
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 6 — Firewall и allow-list портов</strong></summary>
 
 ## 6. Firewall (nftables)
 
@@ -497,6 +868,11 @@ nft list tables
 
 ---
 
+</details>
+
+<details>
+<summary><strong>Шаг 7 — Проверка sudo и CVE</strong></summary>
+
 ## 7. sudo — проверить CVE-2025-32463
 
 ```bash
@@ -513,6 +889,11 @@ apt-cache policy sudo
 apt** (полный разбор — MZT, раздел «sudo — CVE-2025-32463»).
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 8 — sysctl, BBR и сетевой профиль</strong></summary>
 
 ## 8. sysctl: базовая гигиена + BBR
 
@@ -618,6 +999,11 @@ sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
 
 ---
 
+</details>
+
+<details>
+<summary><strong>Шаг 9 — Время и DNS</strong></summary>
+
 ## 9. Время и DNS
 
 ```bash
@@ -652,6 +1038,11 @@ resolvectl status    # "encrypted transport: yes"
 
 ---
 
+</details>
+
+<details>
+<summary><strong>Шаг 10 — Swap для малой RAM</strong></summary>
+
 ## 10. Swap (если RAM ≤ 2 ГБ и свопа нет)
 
 ```bash
@@ -675,6 +1066,11 @@ swapon --show
 > в MZT, статья «Базовые команды Ubuntu 24 для подготовки VPN-ноды», раздел 7.2.
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 11 — Лимиты файловых дескрипторов</strong></summary>
 
 ## 11. Лимиты файловых дескрипторов (под VPN/Docker-нагрузку)
 
@@ -701,6 +1097,11 @@ systemctl daemon-reload
 Проверка после ребута/рестарта сервиса: `ulimit -n`, `systemctl show docker -p LimitNOFILE`.
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 12 — Docker Engine</strong></summary>
 
 ## 12. Docker Engine (опционально, но рекомендуется)
 
@@ -758,6 +1159,11 @@ systemctl restart docker
 
 ---
 
+</details>
+
+<details>
+<summary><strong>Шаг 13 — Полезные скрипты</strong></summary>
+
 ## 13. Полезные скрипты из MZT (по желанию)
 
 Установка одной командой, все лежат в [r00t-man/MZT/files](https://github.com/r00t-man/MZT/tree/main/files):
@@ -773,6 +1179,11 @@ systemctl restart docker
 Ultra Clean — держать в памяти как средство «разъесть диск» позже.
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 14 — Мониторинг</strong></summary>
 
 ## 14. Мониторинг (по желанию)
 
@@ -792,6 +1203,11 @@ bash <(curl -Ls https://raw.githubusercontent.com/r00t-man/MZT/main/files/instal
 > таргеты внешнего мониторинга (blackbox_ssh и т.п.) — они статичны и сами не синхронизируются.
 
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 15 — Remnawave-нода и VPN-инбаунды</strong></summary>
 
 ## 15. Remnawave-нода (если этот сервер — VPN-нода)
 
@@ -867,7 +1283,57 @@ logrotate -d /etc/logrotate.d/remnanode
    (`Remnawave/Install TaffGuard nftables.md`), обновление панели и нод
    (`Remnawave/Remnawave — обновление панели и нод.md`) — всё в MZT.
 
+### Практические грабли и обязательные проверки
+
+Это короткий список проблем, которые чаще всего выглядят как «сервер online, но VPN не работает»:
+
+- **SSH и перезагрузка.** Не закрывайте первую рабочую сессию, пока вход по новому порту и ключу
+  не проверен из второй. При ошибке `sshd -t`, порта, firewall или socket activation используйте
+  VNC/консоль провайдера. Сначала сохраните конфигурацию, затем меняйте один слой за раз.
+- **Порядок drop-in важен.** `sshd_config.d/*.conf` читается по имени; конфликтующие директивы
+  из раннего файла могут победить поздний. После изменений проверяйте итог через `sshd -T`, а не
+  только содержимое отдельного файла.
+- **DNS и TLS проверяются снаружи.** `nginx -t`, `systemctl active` и локальный `curl` не доказывают,
+  что домен указывает на правильный origin. Проверяйте A/AAAA, SNI, сертификат и handshake с
+  внешнего клиента; после переноса IP обновляйте мониторинг и записи CDN.
+- **Один владелец 80/443.** NGINX и Caddy нельзя запускать на одних сокетах. Неактивный NGINX
+  сам по себе не ошибка, если порты обслуживает Caddy, Xray или `rw-core`.
+- **`Too many open files`.** Одного `worker_connections` мало: задайте `LimitNOFILE` в systemd
+  для NGINX и соответствующие soft/hard `nofile` для Docker/remnanode. Проверьте фактическое
+  значение через `systemctl show`, а не только файл конфигурации.
+- **CrowdSec не блокирует сам по себе.** Нужны рабочие acquisition, коллекции, LAPI и bouncer.
+  Не путайте firewall bouncer с NGINX/WAF bouncer. При занятом `8080` переносите LAPI на localhost
+  вроде `18080` одновременно в конфиге CrowdSec, local credentials и bouncer.
+- **Loopback и LAPI.** Если firewall настроен с политикой DROP, разрешение loopback должно идти
+  до блокирующих правил; иначе CrowdSec может потерять связь с собственным LAPI.
+- **Rate-limit только для заглушки.** `limit_req` и `limit_conn` допустимы на обычном сайте,
+  но не в XHTTP, CDN, каскадном path или stream relay. Иначе появляются `503`, `EOF` и TLS
+  handshake errors на длинных VPN-соединениях.
+- **Firewall строится по фактическим портам.** Сначала `ss -tulpn`, затем allow-list. Не открывайте
+  наружу локальные inbounds, LAPI, control-порты и `node_exporter`; не удаляйте вслепую таблицы
+  Docker, remnanode или bouncer.
+- **BBR не универсален.** Для обычной VPN-ноды он может быть полезен, но для MTProxy/TG-прокси
+  и некоторых relay-профилей оставляйте проверенный `cubic/fq_codel`. Не копируйте профиль для
+  большой RAM на маленький сервер.
+- **Память и логи.** На нодах с RAM до 2 ГБ проверьте swap. Для remnanode заранее задайте ротацию
+  логов и лимиты Docker JSON-логов, иначе диск заканчивается незаметно.
+- **Remnawave — это несколько связей.** Созданный host ещё не гарантирует плитку: нужны корректные
+  профиль, inbound UUID, связь host → inbound → squad и сохранение существующих inbound в сквадах.
+  После изменения проверьте обычного и вручную созданного пользователя, декодированную подписку,
+  видимость плитки и реальный handshake в клиенте.
+- **Ошибки API не лечатся повторным созданием.** Если панель вернула ошибку профиля/конфигурации
+  после частичного создания ноды, сначала найдите остаток, сделайте backup и исправьте вложенные
+  `configProfile`/`activeInbounds` через штатное API. Повторный create может оставить дубликаты.
+- **Бэкап и откат обязательны.** Перед изменением DNS, сквадов, профилей, NGINX, CrowdSec и
+  firewall сохраняйте конфиги и текущий JSON/API-ответ. После каждого изменения делайте обратную
+  проверку: SSH, HTTPS-заглушка, прямой VPN, XHTTP и каскад — раздельно.
+
 ---
+
+</details>
+
+<details>
+<summary><strong>Шаг 16 — Финальная проверка</strong></summary>
 
 ## 16. Финальная проверка
 
@@ -879,7 +1345,8 @@ sudo systemctl --failed
 sudo journalctl -p err -b --no-pager
 
 sshd -T | grep -E '^(port|passwordauthentication|permitrootlogin) '
-fail2ban-client status
+if systemctl is-active --quiet fail2ban; then fail2ban-client status; fi
+if systemctl is-active --quiet crowdsec; then cscli lapi status; cscli metrics; fi
 nft list tables
 docker info --format '{{.ServerVersion}}' 2>/dev/null
 sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
@@ -894,10 +1361,12 @@ swapon --show
 - [ ] SSH: только ключи (`sshd -T | grep passwordauthentication` → `no`), вход по ключу проверен
       из новой сессии с другой машины, порт сменён корректным для 24.04 способом (A или B),
       страховочный `Port 22` убран.
-- [ ] Fail2ban: `sshd` + `recidive` с **явным номером порта** в `action`; `portscan`-ловушка
-      активна (или осознанно пропущена после сверки trap-портов).
+- [ ] Выбран и проверен один основной механизм защиты: Fail2ban (jails/portscan) или CrowdSec
+      (engine/LAPI/bouncer); оба включены только осознанно.
 - [ ] Firewall nftables: allow-list построен по реальным `ss -tulpn`, новый SSH-порт открыт,
       ICMP не заблокирован, таблицы Docker/fail2ban/remnanode не тронуты.
+- [ ] CrowdSec LAPI не опубликован наружу; machine/bouncer credentials валидны, allow-list
+      панели, jump-хостов и нод проверен.
 - [ ] `sudo` проверен на CVE-2025-32463 (changelog, не `--version`).
 - [ ] sysctl: гигиена применена; BBR/fq по профилю RAM (или cubic для MTProxy-ноды).
 - [ ] Время UTC, DNS шифруется (DoT) или осознанно нет.
@@ -907,10 +1376,15 @@ swapon --show
 - [ ] Мониторинг/MOTD/audit подключены (по желанию) — таргеты мониторинга учитывают новый SSH-порт.
 - [ ] (Для ноды) remnanode поднята, добавлена в панель, логи пишутся и ротируются, порты инбаундов
       открыты в firewall.
+- [ ] (Для NGINX/Caddy) 80/443 имеет одного владельца, nofile проверен, а rate-limit применяется
+      только к заглушке; XHTTP/CDN/каскад проверены отдельным TLS-тестом.
 
 ---
 
 *Собрано на основе [r00t-man/MZT](https://github.com/r00t-man/MZT) (разделы `Server_Security`,
 `wiki`, `Remnawave`, `files`). Добавлено сверх MZT: установка Docker CE из официального репозитория
 (MZT использовал `docker.io`/`get.docker.com` только внутри скриптов), лимиты `nofile`, ротация
-Docker-логов, `needrestart`, явная привязка порядка «SSH-порт → firewall → fail2ban → мониторинг».*
+Docker-логов, `needrestart`, явная привязка порядка «SSH-порт → firewall → выбранный механизм
+защиты → мониторинг».*
+
+</details>
