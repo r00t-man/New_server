@@ -318,8 +318,6 @@ sshd -t && systemctl restart ssh.service      # вариант A
 ---
 
 
-<summary><strong>Шаг 5 — Защита: Fail2ban или CrowdSec</strong></summary>
-
 ## 5. Защита сервера: Fail2ban **или** CrowdSec
 
 Выберите **один основной механизм блокировки**. Не включайте одновременно полноценные правила
@@ -1054,8 +1052,6 @@ systemctl daemon-reload
 ---
 
 
-<summary><strong>Шаг 12 — Docker Engine</strong></summary>
-
 ## 12. Docker Engine (опционально, но рекомендуется)
 
 Даже если Remnawave-нода здесь не планируется, Docker удобно иметь сразу (боты, мониторинг,
@@ -1149,8 +1145,6 @@ bash <(curl -Ls https://raw.githubusercontent.com/r00t-man/MZT/main/files/instal
 
 ---
 
-
-<summary><strong>Шаг 15 — Remnawave-нода и VPN-инбаунды</strong></summary>
 
 ## 15. Remnawave-нода (если этот сервер — VPN-нода)
 
